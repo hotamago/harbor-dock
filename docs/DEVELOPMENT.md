@@ -42,6 +42,7 @@ Useful environment variables for `tools/headless-test.sh`:
 | `HARBOR_KEEP=1` | Keep the sandbox directory for inspection |
 | `HARBOR_SETTINGS='key=value'` | Extra lines for the extension's keyfile section |
 | `HARBOR_SCENARIO=/path.js` | Run your own scenario instead of `scenario.js` |
+| `HARBOR_EXTRA_EXTENSIONS='uuid …'` | Also enable these installed extensions, for a compatibility run. User extensions are copied into the sandbox |
 
 A custom scenario can import the helpers exported by
 `tools/headless/scenario.js`:

@@ -31,6 +31,7 @@ cleanup() {
 trap cleanup EXIT
 
 UUID=$(node -p "require('./data/metadata.json').uuid")
+REAL_XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 export XDG_DATA_HOME="$SANDBOX/data"
 export XDG_CONFIG_HOME="$SANDBOX/config"
 export XDG_CACHE_HOME="$SANDBOX/cache"
@@ -41,6 +42,24 @@ mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions" "$XDG_CONFIG_HOME/glib-2.0/sett
 chmod 700 "$XDG_RUNTIME_DIR"
 cp -r "$REPO/dist" "$XDG_DATA_HOME/gnome-shell/extensions/$UUID"
 cp -r "$REPO/tools/headless/test-helper" "$XDG_DATA_HOME/gnome-shell/extensions/harbor-test-helper@local"
+
+# Optional compatibility run with other installed extensions:
+#   HARBOR_EXTRA_EXTENSIONS="blur-my-shell@aunetx tiling-assistant@ubuntu.com" npm run test:headless
+# User extensions are copied into the sandbox; system ones are found via XDG_DATA_DIRS.
+EXTRA_ENABLED=""
+for extra in ${HARBOR_EXTRA_EXTENSIONS:-}; do
+    case "$extra" in
+        */*|.*|'') echo "skip invalid extension uuid: $extra" >&2; continue ;;
+    esac
+    user_dir="${REAL_XDG_DATA_HOME}/gnome-shell/extensions/$extra"
+    if [ -d "$user_dir" ]; then
+        cp -rL "$user_dir" "$XDG_DATA_HOME/gnome-shell/extensions/$extra"
+    elif [ ! -d "/usr/share/gnome-shell/extensions/$extra" ]; then
+        echo "skip unknown extension: $extra" >&2
+        continue
+    fi
+    EXTRA_ENABLED="$EXTRA_ENABLED, '$extra'"
+done
 
 # Favourites: pick desktop files that exist on this machine.
 FAVS=()
@@ -53,7 +72,7 @@ FAV_LIST=$(IFS=,; echo "${FAVS[*]}")
 export GSETTINGS_BACKEND=keyfile
 cat > "$XDG_CONFIG_HOME/glib-2.0/settings/keyfile" <<KEYFILE
 [org/gnome/shell]
-enabled-extensions=['$UUID', 'harbor-test-helper@local']
+enabled-extensions=['$UUID', 'harbor-test-helper@local'$EXTRA_ENABLED]
 disable-user-extensions=false
 favorite-apps=[$FAV_LIST]
 welcome-dialog-last-shown-version='999999'
