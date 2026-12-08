@@ -61,7 +61,9 @@ gnome-extensions disable dash2dock-lite@icedman.github.com   # Dash2Dock Animate
 gnome-extensions disable ubuntu-dock@ubuntu.com              # Ubuntu Dock
 ```
 
-Open the settings with `gnome-extensions prefs harbor-dock@hotamago.github.io`.
+To open the settings, right-click the Applications button or an empty part
+of the dock and choose **Dock Settings…**. The gear button in the Extensions
+or Extension Manager app works too.
 
 ## Development
 

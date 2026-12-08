@@ -104,6 +104,7 @@ export class Runtime {
             monitorIndex: this.config['preferred-monitor'],
             health: this.health,
             requestRebuild: why => this.scope.idle('rebuild', () => this.rebuild(why)),
+            openPreferences: () => this.extension.openPreferences(),
         }), null, 'fatal');
 
         if (dock) {

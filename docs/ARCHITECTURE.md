@@ -25,7 +25,8 @@ geometry" and to "something went wrong". Because a whole Dock lives in one
 ```
 Main.layoutManager (addChrome, affectsStruts: false, trackFullscreen: true)
 └── root          St.Widget 'harborDock'  full-length strip along the edge, not reactive
-    ├── strut     St.Widget               only in hide-mode 'never'; trackChrome(affectsStruts)
+    ├── strut     Clutter.Actor           only in hide-mode 'never'; trackChrome(affectsStruts);
+    │                                     bottom of the stack and hidden from pick (see AGENTS.md)
     └── slider    St.Widget               translated to slide the dock out/in
         └── box   DockBox                 reactive; custom vfunc_pick = only the hit rect
             ├── background   St.Widget    the rounded translucent plate
@@ -106,7 +107,9 @@ should be visible:
 | --- | --- |
 | Left click | `decideClick()`: launch, activate, minimize or cycle windows, depending on state and `click-action` |
 | Middle click or Ctrl+click | New window |
-| Right click or long press | App menu (`AppMenu`): the shell's own menu with windows, actions, pin and unpin |
+| Right click or long press on an app | App menu (`AppMenu`): the shell's own menu with windows, actions, pin and unpin |
+| Right click on the Applications button | Show Applications and Dock Settings… |
+| Right click on the plate or a separator | Dock menu (`dockMenu.ts`) with Dock Settings… |
 | Scroll | Cycles the app's windows, throttled to one step per 250 ms |
 | Drag an app | Reorders favourites, or pins a running app. Dropping it far from the dock unpins it |
 | Drop an app from the app grid | Pins it at the drop position |
@@ -126,6 +129,7 @@ comment explains why.
 | `dock/dock.ts` | actors, geometry, frame loop, DnD, watchdog, hit testing |
 | `dock/dockItems.ts` | item classes: icon reload, bounce, indicator, menus, clicks |
 | `dock/visibility.ts` | hide/show policy driver, barriers, overlap watcher |
+| `dock/menus.ts`, `dock/dockMenu.ts` | menu lifetime plumbing; the dock's own right-click menu |
 | `dock/windows.ts` | window helpers: activate, minimize, cycle, launch |
 | `core/*` | Scope, guards, health, settings, ease, logging |
 | `lib/*` | pure, unit-tested logic |

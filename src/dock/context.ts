@@ -22,6 +22,8 @@ export interface DockContext {
     readonly renderSize: number;
     readonly animationsEnabled: boolean;
 
+    /** Open the extension's preferences window (leaves the overview). */
+    openPreferences(): void;
     /** Collapse magnification before a menu computes its position. */
     prepareMenu(): void;
     menuStateChanged(open: boolean): void;

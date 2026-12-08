@@ -68,6 +68,8 @@ src/
   dock/             the dock itself (GJS)
     dock.ts           actors, geometry, frame loop, DnD, watchdog
     dockItems.ts      app / show-apps / trash items and the separator
+    menus.ts          popup-menu lifetime plumbing, "Dock Settings…" entry
+    dockMenu.ts       right-click menu of the empty dock plate
     appModel.ts       which items exist and in which order
     visibility.ts     intellihide/autohide + reveal barrier
     tooltip.ts        the app-name label
@@ -139,6 +141,12 @@ docs/               architecture, development, fault tolerance, settings, roadma
   `.../prefs.js` in `prefs.ts`.
 - **`prefs.ts` runs in a separate GTK4 process.** Never import
   `resource:///org/gnome/shell/ui/*` there.
+- **DND picks drop targets with `PickMode.ALL`,** which also picks
+  non-reactive actors. Any visible actor stacked above the dock box
+  swallows drops. The work-area strut once did exactly that, and
+  drag-to-reorder silently did nothing in hide-mode `never`. Helper actors
+  over the dock must be hidden from pick, with
+  `Shell.util_set_hidden_from_pick(actor, true)`.
 - **Event delivery:** non-reactive ancestors don't receive bubbled pointer
   events. The dock uses `captured-event` on its reactive box, which has a
   custom `vfunc_pick` so only the visible dock area is clickable.

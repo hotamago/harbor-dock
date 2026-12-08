@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Dock Settings…" in the right-click menu of the Applications button and
+  of the empty dock plate.
+- While dragging, drops a little beside or above the plate also count.
+
+### Fixed
+
+- Drag to reorder or pin did nothing with hide mode "Never". The actor that
+  reserves screen space covered the dock, and GNOME's drag and drop picked
+  it as the drop target.
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

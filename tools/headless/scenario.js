@@ -103,6 +103,21 @@ const PRELUDE = `(() => {
             return [Math.round(x + w / 2), Math.round(y + h / 2)];
         },
         favorites: () => imports.gi.Gio.Settings.new('org.gnome.shell').get_strv('favorite-apps'),
+        // What DND sees at (x, y): it picks drop targets with PickMode.ALL.
+        dndTargetIsDock(x, y) {
+            const actor = global.stage.get_actor_at_pos(Clutter.PickMode.ALL, x, y);
+            const box = this.dock()?.box;
+            return !!actor && !!box && (actor === box || box.contains(actor));
+        },
+        menuItemCenter(menu, text) {
+            const item = menu?._getMenuItems().find(i => i.label?.text === text);
+            if (!item || !item.mapped) return null;
+            const [x, y] = item.get_transformed_position();
+            const [w, h] = item.get_transformed_size();
+            return [Math.round(x + w / 2), Math.round(y + h / 2)];
+        },
+        prefsWindows: () => global.get_window_actors().map(a => a.get_meta_window())
+            .filter(w => (w.get_title() ?? '').includes('Harbor Dock')),
         items() {
             const dock = this.dock();
             if (!dock) return [];
@@ -192,6 +207,69 @@ function click(x, y, code = 1) {
     sleep(60);
     shellEval(`globalThis.__harbor.button(${code}, false)`);
     sleep(150);
+}
+
+const DOCK_SETTINGS = 'Dock Settings…';
+
+/** Click a menu entry by its label; `menuExpr` evaluates to the PopupMenu in the shell. */
+function clickMenuItem(menuExpr, text) {
+    let pos = null;
+    for (let i = 0; i < 20 && !pos; i++) {
+        pos = shellEval(`globalThis.__harbor.menuItemCenter(${menuExpr}, ${JSON.stringify(text)})`);
+        if (!pos)
+            sleep(100);
+    }
+    if (!check(`menu has "${text}"`, pos !== null))
+        return false;
+    sleep(300); // let the open animation finish
+    pos = shellEval(`globalThis.__harbor.menuItemCenter(${menuExpr}, ${JSON.stringify(text)})`);
+    click(pos[0], pos[1]);
+    return true;
+}
+
+function prefsOpen() {
+    return shellEval('globalThis.__harbor.prefsWindows().length') > 0;
+}
+
+function closePrefs(label) {
+    shellEval('globalThis.__harbor.prefsWindows().forEach(w => w.delete(global.get_current_time()))');
+    waitFor(`preferences window closes (${label})`, () => !prefsOpen(), 10000);
+}
+
+/** Drag the third favourite to the front and expect the favourites to follow. */
+function checkDragReorder(label, shot) {
+    const favs = shellEval('globalThis.__harbor.favorites()');
+    const items = state().items;
+    const dragKey = favs[2];
+    if (!dragKey || !items.some(i => i.key === dragKey)) {
+        print(`skip drag test (${label}): fewer than 3 visible favourites`);
+        return;
+    }
+    const from = pointAt(dragKey);
+    check(`drop target under an icon is the dock (${label})`,
+        shellEval(`globalThis.__harbor.dndTargetIsDock(${from[0]}, ${from[1]})`) === true);
+    const to = center(favs[0]);
+    shellEval(`globalThis.__harbor.move(${from[0]}, ${from[1]})`);
+    sleep(150);
+    shellEval('globalThis.__harbor.button(1, true)');
+    sleep(80);
+    const steps = 14;
+    for (let i = 1; i <= steps; i++) {
+        const x = from[0] + (to[0] - 20 - from[0]) * i / steps;
+        const y = from[1] - Math.sin(Math.PI * i / steps) * 20;
+        shellEval(`globalThis.__harbor.move(${Math.round(x)}, ${Math.round(y)})`);
+        sleep(40);
+    }
+    sleep(300);
+    if (shot)
+        screenshot(shot);
+    shellEval('globalThis.__harbor.button(1, false)');
+    waitFor(`drag and drop reorders favourites (${label})`,
+        () => shellEval('globalThis.__harbor.favorites()[0]') === dragKey);
+    shellEval(`Gio.Settings.new('org.gnome.shell').set_strv('favorite-apps', ${JSON.stringify(favs)})`);
+    waitFor(`favourites restored (${label})`,
+        () => JSON.stringify(shellEval('globalThis.__harbor.favorites()')) === JSON.stringify(favs));
+    sleep(400);
 }
 
 function main() {
@@ -328,6 +406,18 @@ function main() {
     shellEval(`globalThis.__harbor.dock().slots.find(s => s.itemKey === '${firstPinned}').menu.close()`);
     waitFor('menu closes', () => shellEval('globalThis.__harbor.dock().menuOpen === false'));
 
+    // 7c'. The Applications button menu opens the preferences.
+    clickItem('show-apps', 3);
+    const appsMenu = "globalThis.__harbor.dock().slots.find(s => s.itemKey === 'show-apps').menu";
+    waitFor('right click on the apps button opens its menu', () => shellEval(`${appsMenu}?.isOpen === true`));
+    if (clickMenuItem(appsMenu, DOCK_SETTINGS)) {
+        waitFor('"Dock Settings…" on the apps button opens preferences', () => prefsOpen(), 20000);
+        closePrefs('apps button');
+    }
+    waitFor('apps menu closed', () => shellEval('globalThis.__harbor.dock().menuOpen === false'));
+    shellEval('globalThis.__harbor.move(960, 400)');
+    sleep(400);
+
     // 7d. Click launches a pinned app; clicking it again (focused) minimizes it.
     const launchKey = ['org.gnome.Settings.desktop', 'org.gnome.Nautilus.desktop']
         .find(k => s.items.some(i => i.key === k) &&
@@ -348,29 +438,7 @@ function main() {
     }
 
     // 7e. Drag a pinned app to the front to reorder favourites.
-    const favs = shellEval('globalThis.__harbor.favorites()');
-    const dragKey = favs[2];
-    if (dragKey && s.items.some(i => i.key === dragKey)) {
-        const from = pointAt(dragKey);
-        const to = center(favs[0]);
-        shellEval(`globalThis.__harbor.move(${from[0]}, ${from[1]})`);
-        sleep(150);
-        shellEval('globalThis.__harbor.button(1, true)');
-        sleep(80);
-        const steps = 14;
-        for (let i = 1; i <= steps; i++) {
-            const x = from[0] + (to[0] - 20 - from[0]) * i / steps;
-            const y = from[1] - Math.sin(Math.PI * i / steps) * 20;
-            shellEval(`globalThis.__harbor.move(${Math.round(x)}, ${Math.round(y)})`);
-            sleep(40);
-        }
-        sleep(300);
-        screenshot('09-drag');
-        shellEval('globalThis.__harbor.button(1, false)');
-        waitFor('drag and drop reorders favourites', () => shellEval('globalThis.__harbor.favorites()[0]') === dragKey);
-        shellEval(`Gio.Settings.new('org.gnome.shell').set_strv('favorite-apps', ${JSON.stringify(favs)})`);
-        waitFor('favourites restored', () => JSON.stringify(shellEval('globalThis.__harbor.favorites()')) === JSON.stringify(favs));
-    }
+    checkDragReorder('intellihide', '09-drag');
 
     // 7f. Autohide: hides when idle, pressure at the bottom edge reveals it.
     gsettings('set', 'hide-mode', "'autohide'");
@@ -388,6 +456,35 @@ function main() {
     gsettings('reset', 'hide-mode');
     waitFor('hide mode reset', () => shellEval("globalThis.__harbor.dock()?.config['hide-mode'] === 'intellihide'"));
 
+    // 7g. hide-mode 'never': the dock reserves screen space, drag and drop
+    // still works (regression: the strut actor swallowed DND drops), and a
+    // right click on the plate opens the dock menu.
+    gsettings('set', 'hide-mode', "'never'");
+    waitFor('never-hide rebuild', () => shellEval("globalThis.__harbor.dock()?.config['hide-mode'] === 'never'"));
+    sleep(500);
+    check('never-hide reserves screen space (strut)', shellEval(`(() => {
+        const wa = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+        const m = Main.layoutManager.primaryMonitor;
+        return wa.y + wa.height < m.y + m.height;
+    })()`) === true);
+    checkDragReorder('never', null);
+    const plate = pointAt('separator:end');
+    if (check('dock has an end separator to right-click', plate !== null)) {
+        click(plate[0], plate[1], 3);
+        waitFor('right click on the plate opens the dock menu',
+            () => shellEval('globalThis.__harbor.dock().dockMenu.isOpen === true'));
+        sleep(300);
+        screenshot('10b-dock-menu');
+        if (clickMenuItem('globalThis.__harbor.dock().dockMenu.menu', DOCK_SETTINGS)) {
+            waitFor('"Dock Settings…" on the plate opens preferences', () => prefsOpen(), 20000);
+            sleep(1500);
+            screenshot('11-prefs');
+            closePrefs('dock menu');
+        }
+    }
+    gsettings('reset', 'hide-mode');
+    waitFor('hide mode reset after never', () => shellEval("globalThis.__harbor.dock()?.config['hide-mode'] === 'intellihide'"));
+
     // 8. Lifecycle: disable removes everything and restores the shell; enable brings it back.
     shellEval(`Main.extensionManager.disableExtension('${UUID}')`);
     s = waitFor('disable removes the dock', st => st.roots === 0 && !st.hasDock);
@@ -397,19 +494,6 @@ function main() {
     shellEval(`Main.extensionManager.enableExtension('${UUID}')`);
     s = waitFor('re-enable recreates the dock', st => st.hasDock && st.roots === 1 && st.items.length > 0);
     screenshot('05-reenabled');
-
-    // 9. Preferences window opens (separate GTK process).
-    shellEval(`Main.extensionManager.openExtensionPrefs('${UUID}', '', {})`);
-    const prefsUp = waitFor('preferences window opens', () => shellEval(`global.get_window_actors()
-        .map(a => a.get_meta_window())
-        .some(w => (w.get_title() ?? '').includes('Harbor Dock'))`), 20000);
-    if (prefsUp) {
-        sleep(1500);
-        screenshot('11-prefs');
-        shellEval(`global.get_window_actors().map(a => a.get_meta_window())
-            .filter(w => (w.get_title() ?? '').includes('Harbor Dock'))
-            .forEach(w => w.delete(global.get_current_time()))`);
-    }
 
     const summary = failures === 0 ? `ALL ${results.length} CHECKS PASSED`
         : `${failures} OF ${results.length} CHECK(S) FAILED`;

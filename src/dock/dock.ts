@@ -47,9 +47,10 @@ import type {DockContext} from './context.ts';
 import {
     AppItem, DockItem, DockSeparator, ShowAppsItem, TrashItem, isDockItem, type SlotActor,
 } from './dockItems.ts';
+import {DockMenu} from './dockMenu.ts';
 import {Tooltip} from './tooltip.ts';
 import {VisibilityController, type VisibilityHost} from './visibility.ts';
-import {appForWindow} from './windows.ts';
+import {appForWindow, leaveOverview} from './windows.ts';
 
 const TAU_MAGNIFY_IN = 70;
 const TAU_MAGNIFY_OUT = 110;
@@ -93,6 +94,8 @@ export interface DockOptions {
     health: HealthMonitor;
     /** Ask the runtime for a clean rebuild (not counted as a failure). */
     requestRebuild: (reason: string) => void;
+    /** Open the extension's preferences window. */
+    openPreferences: () => void;
 }
 
 interface FrameInfo {
@@ -117,6 +120,8 @@ export class Dock implements DockContext, VisibilityHost {
 
     private readonly health: HealthMonitor;
     private readonly requestRebuild: (reason: string) => void;
+    private readonly openPrefs: () => void;
+    private dockMenu!: DockMenu;
     private metrics!: DockMetrics;
     private maxScale = 1;
     private root!: St.Widget;
@@ -156,6 +161,7 @@ export class Dock implements DockContext, VisibilityHost {
         this.safeMode = opts.safeMode;
         this.health = opts.health;
         this.requestRebuild = opts.requestRebuild;
+        this.openPrefs = opts.openPreferences;
         this.position = opts.config['dock-position'] as DockPosition;
         this.menuSide = this.position === 'left' ? St.Side.LEFT
             : this.position === 'right' ? St.Side.RIGHT : St.Side.BOTTOM;
@@ -194,6 +200,12 @@ export class Dock implements DockContext, VisibilityHost {
 
     get edgeParent(): St.Widget {
         return this.root;
+    }
+
+    openPreferences(): void {
+        // The preferences window should not open hidden behind the overview.
+        leaveOverview();
+        this.openPrefs();
     }
 
     prepareMenu(): void {
@@ -271,6 +283,7 @@ export class Dock implements DockContext, VisibilityHost {
         this.box = new DockBox({name: 'harborDockBox', reactive: true, track_hover: true});
         this.background = new St.Widget({style_class: 'harbor-dock-background', reactive: false});
         this.box.add_child(this.background);
+        this.dockMenu = new DockMenu(this.scope.child('dock-menu'), this, this.background);
         this.slider.add_child(this.box);
         this.root.add_child(this.slider);
         (this.box as unknown as {_delegate: unknown})._delegate = this;
@@ -363,7 +376,11 @@ export class Dock implements DockContext, VisibilityHost {
             const strut = new Clutter.Actor({name: 'harborDockStrut', reactive: false});
             strut.set_position(s.x - r.x, s.y - r.y);
             strut.set_size(s.width, s.height);
-            this.root.add_child(strut);
+            // DND finds drop targets with PickMode.ALL, which also picks
+            // non-reactive actors. A strut above the box swallowed every
+            // drop, so drag-to-reorder did nothing in hide-mode 'never'.
+            this.root.insert_child_below(strut, null);
+            Shell.util_set_hidden_from_pick(strut, true);
             this.strut = strut;
             Main.layoutManager.trackChrome(strut, {affectsStruts: true});
         }
@@ -416,8 +433,11 @@ export class Dock implements DockContext, VisibilityHost {
         const scope = this.scope;
         scope.connect(this.box, 'notify::hover', () => this.onHoverChanged());
         scope.connect(this.box, 'captured-event', (_a: unknown, event: Clutter.Event) => {
-            if (event.type() === Clutter.EventType.MOTION)
+            const type = event.type();
+            if (type === Clutter.EventType.MOTION)
                 this.onMotion(event);
+            else if (type === Clutter.EventType.BUTTON_PRESS && event.get_button() === Clutter.BUTTON_SECONDARY)
+                return this.onSecondaryPress(event);
             return Clutter.EVENT_PROPAGATE;
         }, Clutter.EVENT_PROPAGATE);
 
@@ -645,6 +665,21 @@ export class Dock implements DockContext, VisibilityHost {
     private focusFirstItem(): void {
         const first = this.slots.find(s => isDockItem(s) && !s.leaving) as DockItem | undefined;
         first?.grab_key_focus();
+    }
+
+    /** Right click on the plate itself (not on an item) opens the dock menu. */
+    private onSecondaryPress(event: Clutter.Event): boolean {
+        // Items sit above the box in the pick, so the event actor is the box
+        // only for the plate, separators and gaps; items open their own menu.
+        if (global.stage.get_event_actor(event) !== this.box)
+            return Clutter.EVENT_PROPAGATE;
+        const [x, y] = event.get_coords();
+        const [px, py] = this.background.get_transformed_position();
+        const [pw, ph] = this.background.get_transformed_size();
+        if (!containsPoint({x: px, y: py, width: pw, height: ph}, x, y))
+            return Clutter.EVENT_PROPAGATE;
+        this.dockMenu.open(x, y);
+        return Clutter.EVENT_STOP;
     }
 
     // ----- drag and drop (DND target interface on box._delegate) ----------
@@ -889,7 +924,8 @@ export class Dock implements DockContext, VisibilityHost {
         if (!f || this.concealed)
             return {x: 0, y: 0, width: 0, height: 0};
         const m = this.metrics;
-        if (this.hovered) {
+        // While dragging, also accept drops a little beside/above the plate.
+        if (this.hovered || this.dragKey !== null || this.externalDrag) {
             const extra = m.iconSize * 0.5;
             const depth = m.margin + m.padCross + m.iconSize * this.maxScale + 6;
             return this.rootLocal(f.bgStart - extra, f.bgEnd - f.bgStart + 2 * extra, 0, depth);

@@ -24,7 +24,7 @@ login without reinstalling. It refuses to replace a real directory.
    ```
    ok   extension active
    ...
-   ALL 44 CHECKS PASSED
+   ALL 60 CHECKS PASSED
    artifacts: /tmp/harbor-dock-test.XXXXXX
    ```
 
@@ -56,9 +56,10 @@ print(JSON.stringify(state()));
 System.exit(0);
 ```
 
-`globalThis.__harbor` in the shell gives access to the live dock. It has
-`dock()`, `move(x, y)`, `button(n, pressed)`, `center(key)` and
-`favorites()`. It is defined in the scenario prelude and exists only in
+`globalThis.__harbor` in the shell gives access to the live dock. Its
+helpers include `dock()`, `move(x, y)`, `button(n, pressed)`, `center(key)`,
+`favorites()`, `dndTargetIsDock(x, y)`, `menuItemCenter(menu, label)` and
+`prefsWindows()`. It is defined in the scenario prelude and exists only in
 test sessions.
 
 ## How the headless harness works

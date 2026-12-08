@@ -32,6 +32,7 @@ import {ease} from '../core/ease.ts';
 import {log, nowMs} from '../core/log.ts';
 import type {Scope} from '../core/scope.ts';
 import type {DockContext} from './context.ts';
+import {addDockSettingsItem, attachMenu} from './menus.ts';
 import {
     activateApp, appWindows, cycleWindows, focusedApp, launchApp, leaveOverview, minimizeApp,
     openNewWindow,
@@ -320,7 +321,6 @@ class MenuItemBase extends DockItem {
     }
 
     protected menu: PopupMenu.PopupMenu | null = null;
-    private menuManager: PopupMenu.PopupMenuManager | null = null;
 
     constructor(ctx: DockContext, key: string, kind: ItemKind) {
         super(ctx, key, kind);
@@ -349,26 +349,15 @@ class MenuItemBase extends DockItem {
             if (!menu)
                 return;
             this.menu = menu;
-            this.menuManager = new PopupMenu.PopupMenuManager(this);
-            Main.uiGroup.add_child(menu.actor);
-            this.menuManager.addMenu(menu);
-            this.itemScope.connect(menu, 'open-state-changed', (_m: unknown, open: boolean) => {
+            attachMenu(this.itemScope, this, menu, open => {
                 this.ctx.menuStateChanged(open);
                 if (!open)
                     this.sync_hover();
-            });
-            this.itemScope.connect(Main.overview, 'hiding', () => this.menu?.close());
-            // The menu actor lives in uiGroup; if the shell destroys it first
-            // (shutdown), PopupMenu.destroy() would touch a disposed actor.
-            let actorAlive = true;
-            menu.actor.connect('destroy', () => {
-                actorAlive = false;
+            }, () => {
                 if (this.menu === menu)
                     this.menu = null;
             });
             this.itemScope.add(() => {
-                if (actorAlive)
-                    quietly(() => menu.destroy());
                 this.menu = null;
             });
         }
@@ -551,7 +540,7 @@ export class AppItem extends MenuItemBase {
     }
 }
 
-export class ShowAppsItem extends DockItem {
+export class ShowAppsItem extends MenuItemBase {
     static {
         GObject.registerClass({GTypeName: 'HarborDockShowAppsItem'}, this);
     }
@@ -567,6 +556,15 @@ export class ShowAppsItem extends DockItem {
         return file.query_exists(null)
             ? new Gio.FileIcon({file})
             : new Gio.ThemedIcon({name: 'view-app-grid-symbolic'});
+    }
+
+    protected override createMenu(): PopupMenu.PopupMenu {
+        const menu = new PopupMenu.PopupMenu(this, 0.5, this.ctx.menuSide);
+        menu.actor.add_style_class_name('app-menu');
+        menu.addAction(_('Show Applications'), guard('show applications', () => this.onClicked(1)));
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        addDockSettingsItem(menu, this.ctx);
+        return menu;
     }
 
     protected override onClicked(_button: number): void {
