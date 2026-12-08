@@ -1,0 +1,12 @@
+{
+  "uuid": "harbor-dock@hotamago.github.io",
+  "name": "Harbor Dock",
+  "description": "A fast, fault-tolerant, macOS-style dock for GNOME Shell: smooth fish-eye magnification, intellihide/autohide, launch bounce, drag-and-drop pinning and self-healing icons.",
+  "shell-version": [
+    "50"
+  ],
+  "url": "https://github.com/hotamago/harbor-dock",
+  "settings-schema": "org.gnome.shell.extensions.harbor-dock",
+  "gettext-domain": "harbor-dock",
+  "version-name": "0.1.0"
+}

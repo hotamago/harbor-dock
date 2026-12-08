@@ -1,0 +1,6 @@
+{
+  "uuid": "harbor-test-helper@local",
+  "name": "Harbor Dock test helper",
+  "description": "Headless test sessions only: enables unsafe mode so the harness can Eval and take screenshots. Never install this in a real session.",
+  "shell-version": ["50"]
+}
