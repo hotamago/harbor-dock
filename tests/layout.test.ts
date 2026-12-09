@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import {
-    barrierSpec, computeMetrics, dockStrip, fitIconSize, hiddenOffset, localRect, rectsOverlap, requiredLength,
-    restSlots, rootRect, strutRect, type FitInput,
+    barrierSpec, computeMetrics, dockStrip, fitIconSize, hiddenOffset, localRect, overviewReserve, rectsOverlap,
+    requiredLength, restSlots, rootRect, strutRect, type FitInput,
 } from '../src/lib/layout.ts';
 
 const monitor = {x: 1920, y: 0, width: 1920, height: 1080};
@@ -128,5 +128,56 @@ describe('rects', () => {
         const a = {x: 0, y: 0, width: 10, height: 10};
         assert.ok(rectsOverlap(a, {x: 5, y: 5, width: 10, height: 10}));
         assert.ok(!rectsOverlap(a, {x: 10, y: 0, width: 10, height: 10}));
+    });
+});
+
+describe('overviewReserve', () => {
+    it('returns 0 for side docks or non-primary monitors', () => {
+        assert.equal(overviewReserve({
+            position: 'left', onPrimaryMonitor: true, metrics, maxScale: 1.6, scaleFactor: 1,
+        }), 0);
+        assert.equal(overviewReserve({
+            position: 'right', onPrimaryMonitor: true, metrics, maxScale: 1.6, scaleFactor: 1,
+        }), 0);
+        assert.equal(overviewReserve({
+            position: 'bottom', onPrimaryMonitor: false, metrics, maxScale: 1.6, scaleFactor: 1,
+        }), 0);
+    });
+
+    it('adds chrome clearance above the resting dock plate', () => {
+        const reserved = overviewReserve({
+            position: 'bottom', onPrimaryMonitor: true, metrics, maxScale: 1.6, scaleFactor: 1,
+        });
+        assert.equal(reserved, 120);
+        assert.ok(reserved > metrics.margin + metrics.thickness);
+
+        const compact = computeMetrics({iconSize: 38, spacing: 6, margin: 0, maxScale: 1.4});
+        assert.equal(overviewReserve({
+            position: 'bottom', onPrimaryMonitor: true, metrics: compact, maxScale: 1.4, scaleFactor: 1,
+        }), 100);
+    });
+
+    it('scales clearance with stage scale factor', () => {
+        assert.equal(overviewReserve({
+            position: 'bottom', onPrimaryMonitor: true, metrics, maxScale: 1.6, scaleFactor: 2,
+        }), 172);
+    });
+
+    it('uses peak magnification height when it dominates chrome clearance', () => {
+        const large = computeMetrics({iconSize: 64, spacing: 6, margin: 6, maxScale: 2.0});
+        // restHeight = 6 + 64 + 18 = 88 -> 88 + 52 = 140
+        // peakHeight = 6 + 9 + 128 = 143 -> 143 + 16 = 159
+        assert.equal(overviewReserve({
+            position: 'bottom', onPrimaryMonitor: true, metrics: large, maxScale: 2.0, scaleFactor: 1,
+        }), 159);
+    });
+
+    it('falls back to scaleFactor 1 for invalid values', () => {
+        const expected = 120;
+        for (const sf of [0, -1, Number.NaN]) {
+            assert.equal(overviewReserve({
+                position: 'bottom', onPrimaryMonitor: true, metrics, maxScale: 1.6, scaleFactor: sf,
+            }), expected);
+        }
     });
 });

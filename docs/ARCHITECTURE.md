@@ -117,9 +117,11 @@ should be visible:
 ## Overview integration (`overviewDash.ts`)
 
 GNOME's overview dash stays mapped but is scaled to 0. Its height is set to
-the dock's resting height, so the overview leaves room for the dock. We
-never call `hide()` on the dash and never touch its children. The class
-comment explains why.
+Harbor Dock's overview reservation (`overviewReserve()`), which covers both
+the dock and the clearance needed for overview window-preview badges/captions
+and dock magnification, so window previews and the app grid stay clear of a
+bottom dock. We never call `hide()` on the dash and never touch its children.
+The class comment explains why.
 
 ## Files at a glance
 

@@ -242,3 +242,39 @@ export function barrierSpec(position: DockPosition, monitor: Rect, start: number
     }
     }
 }
+
+// Logical px beyond the resting dock height so GNOME's WindowPreview app icon
+// badge and hover caption (~60 px overhang below workspaceBox.y2 minus ~21 px
+// built-in ControlsManagerLayout spacing) clear the dock plate.
+const OVERVIEW_CHROME_CLEARANCE = 52;
+// Logical px above the peak magnified icon height so hovered/magnified dock
+// icons stay clear of WindowPreview badges and the bottom of AppDisplay.
+const OVERVIEW_MAGNIFY_CLEARANCE = 16;
+
+export interface OverviewReserveInput {
+    position: DockPosition;
+    /** Whether the dock is on the primary monitor (where GNOME's overview dash lives). */
+    onPrimaryMonitor: boolean;
+    metrics: DockMetrics;
+    /** Effective peak magnification (>= 1; 1 in safe mode or when disabled). */
+    maxScale: number;
+    /** Stage UI scale factor (St.ThemeContext.scale_factor, >= 1). */
+    scaleFactor: number;
+}
+
+/**
+ * Height to reserve via GNOME's hidden overview dash so window previews and
+ * the app grid stay clear of a bottom dock on the primary monitor.
+ */
+export function overviewReserve(input: OverviewReserveInput): number {
+    if (input.position !== 'bottom' || !input.onPrimaryMonitor)
+        return 0;
+    const sf = Number.isFinite(input.scaleFactor) && input.scaleFactor > 0 ? input.scaleFactor : 1;
+    const m = input.metrics;
+    const restHeight = m.margin + m.thickness;
+    const peakHeight = Math.max(restHeight, m.margin + m.padCross + Math.ceil(m.iconSize * Math.max(1, input.maxScale)));
+    return Math.round(Math.max(
+        restHeight + OVERVIEW_CHROME_CLEARANCE * sf,
+        peakHeight + OVERVIEW_MAGNIFY_CLEARANCE * sf,
+    ));
+}

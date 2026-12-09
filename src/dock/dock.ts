@@ -31,8 +31,9 @@ import * as LoginManager from 'resource:///org/gnome/shell/misc/loginManager.js'
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {
-    computeMetrics, containsPoint, dockStrip, fitIconSize, hiddenOffset, isHorizontal, localRect, restSlots,
-    rootRect, strutRect, type DockMetrics, type DockPosition, type Rect, type SlotSpec,
+    computeMetrics, containsPoint, dockStrip, fitIconSize, hiddenOffset, isHorizontal, localRect,
+    overviewReserve as computeOverviewReserve, restSlots, rootRect, strutRect, type DockMetrics, type DockPosition,
+    type Rect, type SlotSpec,
 } from '../lib/layout.ts';
 import {approach, placeSlots, type Placement, type RestSlot} from '../lib/magnification.ts';
 import {insertionIndex, planReconcile} from '../lib/resilience.ts';
@@ -1013,9 +1014,16 @@ export class Dock implements DockContext, VisibilityHost {
         }
     }
 
-    /** Overview dash reservation height (bottom docks only). */
+    /** Overview dash reservation height (bottom docks on the primary monitor). */
     overviewReserve(): number {
-        return this.position === 'bottom' ? this.metrics.margin + this.metrics.thickness : 0;
+        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        return computeOverviewReserve({
+            position: this.position,
+            onPrimaryMonitor: this.monitorIndex === Main.layoutManager.primaryIndex,
+            metrics: this.metrics,
+            maxScale: this.maxScale,
+            scaleFactor,
+        });
     }
 
     /** Watchdog: verify invariants and repair what can be repaired in place. */

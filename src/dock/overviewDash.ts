@@ -5,13 +5,14 @@ import {attempt} from '../core/guard.ts';
 /**
  * Hides GNOME's built-in overview dash without touching its internals.
  *
- * The dash stays *mapped* but is scaled to 0 and given a fixed height so
- * the overview keeps room for Harbor Dock at the bottom. Do NOT use
- * dash.hide(): an unmapped dash never styles its icons, and the shell's
- * own Dash._adjustIconSize() then throws "firstIcon.icon is null" on the
- * next app change (the same error Dash2Dock Animated produces). Never
- * re-parent or edit the dash's children either. restore() undoes exactly
- * what hide() did.
+ * The dash stays *mapped* but is scaled to 0 and given a fixed height
+ * covering Harbor Dock plus overview preview chrome and magnification
+ * clearance so window previews and the app grid stay above a bottom dock.
+ * Do NOT use dash.hide(): an unmapped dash never styles its icons, and the
+ * shell's own Dash._adjustIconSize() then throws "firstIcon.icon is null"
+ * on the next app change (the same error Dash2Dock Animated produces).
+ * Never re-parent or edit the dash's children either. restore() undoes
+ * exactly what hide() did.
  */
 export class OverviewDashController {
     private hidden = false;

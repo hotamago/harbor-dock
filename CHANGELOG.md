@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Bottom docks no longer overlap overview window preview badges/captions or
+  the bottom of the app grid.
 - Drag to reorder or pin did nothing with hide mode "Never". The actor that
   reserves screen space covered the dock, and GNOME's drag and drop picked
   it as the drop target.

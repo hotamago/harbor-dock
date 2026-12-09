@@ -128,6 +128,50 @@ const PRELUDE = `(() => {
                 hasGicon: !!s.iconActor?.gicon,
             }));
         },
+        overviewClearance() {
+            const dock = this.dock();
+            if (!dock) return null;
+            const dockTop = Math.round(dock.dockArea().y);
+            const m = dock.metrics;
+            const dockPeakTop = Math.round(
+                dock.monitorRect.y + dock.monitorRect.height -
+                Math.max(m.margin + m.thickness, m.margin + m.padCross + Math.ceil(m.iconSize * Math.max(1, dock.maxScale))));
+            const controls = Main.overview._overview.controls;
+            const wsBox = controls.layout_manager.getWorkspacesBoxForState(1);
+            const workspaceBottom = wsBox ? Math.round(wsBox.y2) : null;
+            const {scaleFactor} = imports.gi.St.ThemeContext.get_for_stage(global.stage);
+            const previews = controls._workspacesDisplay._workspacesViews?.[0]
+                ?.getActiveWorkspace?.()?._container?.get_children?.() ?? [];
+            let previewIconBottom = null;
+            let previewCaptionBottom = null;
+            for (const p of previews) {
+                if (!p._icon || !p._title)
+                    continue;
+                const [, iy] = p._icon.get_transformed_position();
+                const [, ih] = p._icon.get_transformed_size();
+                const iconBottom = Math.round(iy + ih);
+                const [, titleH] = p._title.get_preferred_height(-1);
+                const captionBottom = Math.round(iconBottom + 6 * scaleFactor + titleH);
+                previewIconBottom = previewIconBottom === null ? iconBottom : Math.max(previewIconBottom, iconBottom);
+                previewCaptionBottom = previewCaptionBottom === null
+                    ? captionBottom : Math.max(previewCaptionBottom, captionBottom);
+            }
+            let appDisplayBottom = null;
+            if (controls._appDisplay?.visible) {
+                const [, ay] = controls._appDisplay.get_transformed_position();
+                const [, ah] = controls._appDisplay.get_transformed_size();
+                appDisplayBottom = Math.round(ay + ah);
+            }
+            return {
+                dockTop,
+                dockPeakTop,
+                workspaceBottom,
+                previewIconBottom,
+                previewCaptionBottom,
+                appDisplayBottom,
+                dashHeight: Math.round(Main.overview.dash.height),
+            };
+        },
         state() {
             const dock = this.dock();
             const ext = this.ext();
@@ -389,10 +433,21 @@ function main() {
     check('dock visible in the overview', s.concealed === false && s.roots === 1);
     check('overview dash hidden in the overview', s.overviewDashVisible === false);
     screenshot('06-overview');
+    const cOverview = shellEval('globalThis.__harbor.overviewClearance()');
+    check('window preview icons stay above magnified dock',
+        cOverview?.previewIconBottom !== null && cOverview.previewIconBottom < cOverview.dockPeakTop,
+        JSON.stringify(cOverview));
+    check('window preview captions stay above dock plate',
+        cOverview?.previewCaptionBottom !== null && cOverview.previewCaptionBottom < cOverview.dockTop,
+        JSON.stringify(cOverview));
     clickItem('show-apps');
     waitFor('apps button opens the app grid', () => shellEval('Main.overview.dash.showAppsButton.checked === true'));
     sleep(400);
     screenshot('07-app-grid');
+    const cGrid = shellEval('globalThis.__harbor.overviewClearance()');
+    check('app grid stays above magnified dock',
+        cGrid?.appDisplayBottom !== null && cGrid.appDisplayBottom < cGrid.dockPeakTop,
+        JSON.stringify(cGrid));
     clickItem('show-apps');
     waitFor('apps button closes the overview again', () => shellEval('!Main.overview.visible && !Main.overview.animationInProgress'));
 
@@ -482,6 +537,37 @@ function main() {
             closePrefs('dock menu');
         }
     }
+    gsettings('set', 'icon-size', '38');
+    gsettings('set', 'dock-margin', '0');
+    gsettings('set', 'magnification-scale', '1.4');
+    waitFor('compact never-hide rebuild', () => shellEval(
+        "globalThis.__harbor.dock()?.config['icon-size'] === 38 && " +
+        "globalThis.__harbor.dock()?.config['dock-margin'] === 0 && " +
+        "Math.abs((globalThis.__harbor.dock()?.config['magnification-scale'] ?? 0) - 1.4) < 0.01"));
+    shellEval('Main.overview.show()');
+    waitFor('compact overview shown', () => shellEval('Main.overview.visible && !Main.overview.animationInProgress'));
+    sleep(200);
+    screenshot('10c-overview-never-compact');
+    const cCompact = shellEval('globalThis.__harbor.overviewClearance()');
+    check('compact never-hide: window preview icons stay above magnified dock',
+        cCompact?.previewIconBottom !== null && cCompact.previewIconBottom < cCompact.dockPeakTop,
+        JSON.stringify(cCompact));
+    check('compact never-hide: window preview captions stay above dock plate',
+        cCompact?.previewCaptionBottom !== null && cCompact.previewCaptionBottom < cCompact.dockTop,
+        JSON.stringify(cCompact));
+    clickItem('show-apps');
+    waitFor('compact never-hide: apps button opens the app grid',
+        () => shellEval('Main.overview.dash.showAppsButton.checked === true'));
+    sleep(400);
+    const cCompactGrid = shellEval('globalThis.__harbor.overviewClearance()');
+    check('compact never-hide: app grid stays above magnified dock',
+        cCompactGrid?.appDisplayBottom !== null && cCompactGrid.appDisplayBottom < cCompactGrid.dockPeakTop,
+        JSON.stringify(cCompactGrid));
+    shellEval('Main.overview.hide()');
+    waitFor('compact overview closes', () => shellEval('!Main.overview.visible && !Main.overview.animationInProgress'));
+    gsettings('reset', 'icon-size');
+    gsettings('reset', 'dock-margin');
+    gsettings('reset', 'magnification-scale');
     gsettings('reset', 'hide-mode');
     waitFor('hide mode reset after never', () => shellEval("globalThis.__harbor.dock()?.config['hide-mode'] === 'intellihide'"));
 
