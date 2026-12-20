@@ -4,7 +4,12 @@ set -uo pipefail
 OUT="$HARBOR_TEST_OUT"
 LOG="$OUT/gnome-shell.log"
 
-gnome-shell --headless --virtual-monitor 1920x1080 --wayland --no-x11 >"$LOG" 2>&1 &
+# Xwayland stays available (started on demand) so the scenario can open X11
+# windows like games do. HARBOR_X11=0 turns it off; without python3-xlib the
+# X11 checks are skipped anyway.
+X11_ARGS=()
+[ "${HARBOR_X11:-1}" = 0 ] && X11_ARGS=(--no-x11)
+gnome-shell --headless --virtual-monitor 1920x1080 --wayland "${X11_ARGS[@]}" >"$LOG" 2>&1 &
 SHELL_PID=$!
 stop_shell() {
     if [ -n "${SHELL_PID:-}" ]; then

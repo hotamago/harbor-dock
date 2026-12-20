@@ -52,6 +52,21 @@ describe('planReconcile', () => {
         assert.deepEqual(plan.remove, ['b']);
         assert.deepEqual(plan.keep, ['c', 'a']);
     });
+
+    it('replaces kept keys whose object changed and nothing else', () => {
+        const oldApp = {}, newApp = {}, same = {};
+        const plan = planReconcile(['sep', 'window:7', 'pinned', 'gone'], ['sep', 'pinned', 'window:7', 'new'], {
+            current: new Map<string, unknown>([['window:7', oldApp], ['pinned', same], ['gone', {}]]),
+            next: new Map<string, unknown>([['window:7', newApp], ['pinned', same], ['new', {}]]),
+        });
+        assert.deepEqual(plan.replace, ['window:7']);
+        assert.deepEqual(plan.add, ['new']);
+        assert.deepEqual(plan.remove, ['gone']);
+    });
+
+    it('replaces nothing without identity information', () => {
+        assert.deepEqual(planReconcile(['a'], ['a']).replace, []);
+    });
 });
 
 describe('stableRunningOrder', () => {

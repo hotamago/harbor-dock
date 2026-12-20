@@ -255,6 +255,155 @@ function click(x, y, code = 1) {
 
 const DOCK_SETTINGS = 'Dock Settings…';
 
+/** Test clients started by the scenario; killed when it ends. */
+const clients = [];
+
+function spawnClient(argv, env = {}) {
+    const launcher = new Gio.SubprocessLauncher({
+        flags: Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE,
+    });
+    for (const [key, value] of Object.entries(env))
+        launcher.setenv(key, value, true);
+    const proc = launcher.spawnv(argv);
+    clients.push(proc);
+    return proc;
+}
+
+function killClients() {
+    for (const proc of clients.splice(0))
+        proc.force_exit();
+}
+
+function hasPythonXlib() {
+    try {
+        const [, , , status] = GLib.spawn_sync(null, ['python3', '-I', '-c', 'import Xlib'], null,
+            GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.STDOUT_TO_DEV_NULL | GLib.SpawnFlags.STDERR_TO_DEV_NULL,
+            null);
+        return status === 0;
+    } catch {
+        return false;
+    }
+}
+
+/** Move the pointer off the dock and wait until nothing is magnified. */
+function restPointer() {
+    shellEval('globalThis.__harbor.move(960, 300)');
+    waitFor('pointer away from the dock', st => st.amount === 0 && st.items.every(i => Math.abs(i.scale - 1) < 0.01));
+}
+
+const TEST_APP = 'io.github.hotamago.HarborDockTestApp.desktop';
+const TEST_APP_EXPR = `Shell.AppSystem.get_default().lookup_app('${TEST_APP}')`;
+const slotExpr = key => `globalThis.__harbor.dock().slots.find(s => s.itemKey === '${key}' && !s.leaving)`;
+
+function bounceState(key) {
+    return shellEval(`(() => {
+        const s = ${slotExpr(key)};
+        return {tx: s.iconBin.translation_x, ty: s.iconBin.translation_y, bouncing: s.bouncing};
+    })()`);
+}
+
+/**
+ * Two windows of one app: the click that minimized both is undone for both
+ * by the next click. Also: a bounce cut short by a fullscreen window leaves
+ * no raised icon.
+ */
+function checkTwoWindowApp() {
+    if (!shellEval(`!!${TEST_APP_EXPR}`)) {
+        print('skip two-window test: test app not installed');
+        return;
+    }
+    shellEval(`${TEST_APP_EXPR}.activate()`);
+    waitFor('test app opens two windows', () => shellEval(`${TEST_APP_EXPR}.get_windows().length`) === 2, 20000);
+    if (shellEval(`${TEST_APP_EXPR}.get_windows().length`) !== 2)
+        return;
+    waitFor('test app has focus',
+        () => shellEval(`Shell.WindowTracker.get_default().focus_app === ${TEST_APP_EXPR}`), 5000);
+    restPointer();
+
+    clickItem(TEST_APP);
+    waitFor('click on the focused app minimizes both windows',
+        () => shellEval(`${TEST_APP_EXPR}.get_windows().every(w => w.minimized)`), 5000);
+    sleep(400);
+    clickItem(TEST_APP);
+    waitFor('the next click restores both windows, not just one',
+        () => shellEval(`${TEST_APP_EXPR}.get_windows().every(w => !w.minimized)`), 5000);
+    check('restored app has focus',
+        shellEval(`Shell.WindowTracker.get_default().focus_app === ${TEST_APP_EXPR}`) === true);
+    screenshot('09a-two-windows-restored');
+
+    // A launch bounce while a window goes fullscreen: the shell hides the
+    // dock (trackFullscreen) mid-bounce.
+    shellEval(`(() => {
+        globalThis.__harborBounce = true;
+        ${slotExpr(TEST_APP)}.bounce(1, () => globalThis.__harborBounce);
+        return true;
+    })()`);
+    sleep(120);
+    check('icon bounces', bounceState(TEST_APP).ty < 0, JSON.stringify(bounceState(TEST_APP)));
+    shellEval(`${TEST_APP_EXPR}.get_windows()[0].make_fullscreen()`);
+    waitFor('fullscreen window hides the dock', () => shellEval('globalThis.__harbor.dock().root.visible') === false, 5000);
+    sleep(600);
+    shellEval(`${TEST_APP_EXPR}.get_windows().forEach(w => w.unmake_fullscreen())`);
+    waitFor('dock shows again after fullscreen', () => shellEval('globalThis.__harbor.dock().root.visible') === true, 5000);
+    sleep(300);
+    let b = bounceState(TEST_APP);
+    check('a bounce cut short by fullscreen leaves the icon at rest',
+        b.tx === 0 && b.ty === 0 && b.bouncing === false, JSON.stringify(b));
+    shellEval(`(() => { globalThis.__harborBounce = false; ${slotExpr(TEST_APP)}.bounce(1); return true; })()`);
+    sleep(120);
+    b = bounceState(TEST_APP);
+    check('the icon can bounce again afterwards', b.bouncing === true && b.ty < 0, JSON.stringify(b));
+    sleep(800);
+    b = bounceState(TEST_APP);
+    check('the bounce ends at rest', b.ty === 0 && b.bouncing === false, JSON.stringify(b));
+
+    shellEval(`${TEST_APP_EXPR}.get_windows().forEach(w => w.delete(global.get_current_time()))`);
+    waitFor('test app closes', () => shellEval(`${TEST_APP_EXPR}.state === Shell.AppState.STOPPED`), 10000);
+}
+
+/**
+ * An X11 window (no desktop file, no icon: a game) that changes WM_CLASS.
+ * GNOME replaces the window's app with a new one under the same id; the
+ * dock must follow, or the icon shows a stopped app (no dot, fallback icon).
+ */
+function checkWindowBackedApp() {
+    if (!hasPythonXlib()) {
+        print('skip X11 window test: python3-xlib not installed');
+        return;
+    }
+    const [display, xauth] = shellEval(`[GLib.getenv('DISPLAY') ?? '', GLib.getenv('XAUTHORITY') ?? '']`);
+    if (!display) {
+        print('skip X11 window test: no Xwayland (HARBOR_X11=0?)');
+        return;
+    }
+    const env = {DISPLAY: display};
+    if (xauth)
+        env.XAUTHORITY = xauth;
+    const proc = spawnClient(['python3', '-I', `${GLib.getenv('HARBOR_REPO')}/tools/headless/clients/x11-window.py`,
+        'harbor-x11-before', 'harbor-x11-after', '3'], env);
+    const probe = `(() => {
+        const win = global.get_window_actors().map(a => a.get_meta_window())
+            .find(w => (w.get_wm_class() ?? '').startsWith('harbor-x11'));
+        if (!win) return null;
+        const app = Shell.WindowTracker.get_default().get_window_app(win);
+        const item = globalThis.__harbor.dock().slots.find(s => s.itemKey === app?.get_id() && !s.leaving);
+        return {
+            wmClass: win.get_wm_class(), key: app?.get_id() ?? null, item: !!item,
+            sameApp: !!item && item.app === app,
+            running: !!item && item.app.state === Shell.AppState.RUNNING,
+            dot: !!item && item.indicator.visible,
+        };
+    })()`;
+    const ready = st => st && st.item && st.sameApp && st.running && st.dot;
+    waitFor('X11 window without a desktop file gets a running dock item', () => ready(shellEval(probe)), 15000);
+    waitFor('the window changes WM_CLASS', () => shellEval(probe)?.wmClass === 'harbor-x11-after', 10000);
+    sleep(500);
+    const after = shellEval(probe);
+    check('dock item follows the new app of a window that changed WM_CLASS', ready(after), JSON.stringify(after));
+    proc.force_exit();
+    waitFor('X11 window item goes away', () => shellEval(probe) === null, 10000);
+}
+
 /** Click a menu entry by its label; `menuExpr` evaluates to the PopupMenu in the shell. */
 function clickMenuItem(menuExpr, text) {
     let pos = null;
@@ -492,6 +641,11 @@ function main() {
         print('skip launch test: no stopped pinned app');
     }
 
+    // 7d'. Two windows of one app; bounce vs fullscreen.
+    checkTwoWindowApp();
+    // 7d''. Window-backed app whose window changes WM_CLASS.
+    checkWindowBackedApp();
+
     // 7e. Drag a pinned app to the front to reorder favourites.
     checkDragReorder('intellihide', '09-drag');
 
@@ -611,6 +765,8 @@ if (import.meta.url.endsWith('/scenario.js') && GLib.getenv('HARBOR_SCENARIO') =
         print(`FAIL scenario crashed: ${e}\n${e.stack}`);
         results.push(`FAIL scenario crashed: ${e}`);
         writeResults('SCENARIO CRASHED');
+    } finally {
+        killClients();
     }
     System.exit(status);
 }

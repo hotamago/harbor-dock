@@ -43,6 +43,7 @@ Useful environment variables for `tools/headless-test.sh`:
 | `HARBOR_SETTINGS='key=value'` | Extra lines for the extension's keyfile section |
 | `HARBOR_SCENARIO=/path.js` | Run your own scenario instead of `scenario.js` |
 | `HARBOR_EXTRA_EXTENSIONS='uuid …'` | Also enable these installed extensions, for a compatibility run. User extensions are copied into the sandbox |
+| `HARBOR_X11=0` | Start the headless shell without Xwayland. The X11 checks are skipped |
 
 A custom scenario can import the helpers exported by
 `tools/headless/scenario.js`:
@@ -70,9 +71,18 @@ test sessions.
   `dbus-run-session`. On exit it unmounts any FUSE mounts that portals
   created inside the sandbox and removes the sandbox.
 - `tools/headless/scenario.sh` starts
-  `gnome-shell --headless --virtual-monitor 1920x1080 --wayland --no-x11`
-  and runs the scenario with `gjs`. It then stops the shell and scans the
-  log for errors from Harbor Dock.
+  `gnome-shell --headless --virtual-monitor 1920x1080 --wayland` and runs
+  the scenario with `gjs`. Xwayland stays available (started on demand),
+  so the scenario can open X11 windows like games do; `HARBOR_X11=0`
+  turns it off. It then stops the shell and scans the log for errors from
+  Harbor Dock.
+- The scenario starts test clients of its own.
+  `tools/headless/clients/two-windows.js` is a GTK 4 app with a desktop
+  file (`io.github.hotamago.HarborDockTestApp.desktop`, written by
+  `tools/headless-test.sh`) that opens two windows.
+  `tools/headless/clients/x11-window.py` opens an X11 window without a
+  desktop file and changes its WM_CLASS, like a game. It needs
+  `python3-xlib`; without it the X11 checks are skipped.
 - The test-helper extension sets `global.context.unsafe_mode = true`, so
   `org.gnome.Shell.Eval` and `Screenshot` accept calls.
 

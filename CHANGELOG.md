@@ -18,6 +18,17 @@ All notable changes to this project are documented here. The format follows
 - Drag to reorder or pin did nothing with hide mode "Never". The actor that
   reserves screen space covered the dock, and GNOME's drag and drop picked
   it as the drop target.
+- An app whose window changes WM_CLASS (games, Wine/Proton, Steam) kept a
+  dead dock item: no running dot, a generic icon, clicks that did nothing.
+  The dock now rebuilds the item when GNOME replaces the app under the
+  same id.
+- An icon could stay raised half an icon high forever if the dock was
+  hidden (a fullscreen window) while the icon bounced. A bounce now stops
+  cleanly when the dock is not mapped, and the watchdog resets a stuck
+  one.
+- Clicking an app whose windows the dock had minimized brought back only
+  the most recent window. The click now restores every window of the app
+  on the active workspace.
 
 ## [0.1.0] - 2026-12-08
 

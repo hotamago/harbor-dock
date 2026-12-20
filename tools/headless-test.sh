@@ -43,6 +43,16 @@ chmod 700 "$XDG_RUNTIME_DIR"
 cp -r "$REPO/dist" "$XDG_DATA_HOME/gnome-shell/extensions/$UUID"
 cp -r "$REPO/tools/headless/test-helper" "$XDG_DATA_HOME/gnome-shell/extensions/harbor-test-helper@local"
 
+# Test app with two windows (tools/headless/clients/two-windows.js).
+mkdir -p "$XDG_DATA_HOME/applications"
+cat > "$XDG_DATA_HOME/applications/io.github.hotamago.HarborDockTestApp.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Harbor Dock Test App
+Exec=gjs -m "$REPO/tools/headless/clients/two-windows.js"
+Icon=application-x-executable
+DESKTOP
+
 # Optional compatibility run with other installed extensions:
 #   HARBOR_EXTRA_EXTENSIONS="blur-my-shell@aunetx tiling-assistant@ubuntu.com" npm run test:headless
 # User extensions are copied into the sandbox; system ones are found via XDG_DATA_DIRS.

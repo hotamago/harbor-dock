@@ -87,10 +87,24 @@ export interface ReconcilePlan {
     add: string[];
     remove: string[];
     keep: string[];
+    /** Kept keys whose object changed: the item must be rebuilt in place. */
+    replace: string[];
     order: string[];
 }
 
-export function planReconcile(current: readonly string[], next: readonly string[]): ReconcilePlan {
+/**
+ * Objects behind each key, compared by identity. GNOME can hand out a new
+ * Shell.App under an id it already used (a window-backed app is recreated
+ * when its window changes WM_CLASS; a launcher is reloaded when its desktop
+ * file changes). An item bound to the old object shows a dead app.
+ */
+export interface ReconcileIdentity {
+    current: ReadonlyMap<string, unknown>;
+    next: ReadonlyMap<string, unknown>;
+}
+
+export function planReconcile(current: readonly string[], next: readonly string[],
+    identity?: ReconcileIdentity): ReconcilePlan {
     const order: string[] = [];
     const seen = new Set<string>();
     for (const key of next) {
@@ -100,10 +114,12 @@ export function planReconcile(current: readonly string[], next: readonly string[
         }
     }
     const currentSet = new Set(current);
+    const keep = order.filter(k => currentSet.has(k));
     return {
         add: order.filter(k => !currentSet.has(k)),
         remove: current.filter(k => !seen.has(k)),
-        keep: order.filter(k => currentSet.has(k)),
+        keep,
+        replace: identity ? keep.filter(k => identity.current.get(k) !== identity.next.get(k)) : [],
         order,
     };
 }

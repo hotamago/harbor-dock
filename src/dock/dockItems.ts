@@ -35,7 +35,7 @@ import type {DockContext} from './context.ts';
 import {addDockSettingsItem, attachMenu} from './menus.ts';
 import {
     activateApp, appWindows, cycleWindows, focusedApp, launchApp, leaveOverview, minimizeApp,
-    openNewWindow,
+    openNewWindow, restoreApp, workspaceWindowCounts,
 } from './windows.ts';
 
 const FALLBACK_ICON = 'application-x-executable';
@@ -131,6 +131,10 @@ export class DockItem extends St.Button {
                 this.pressEffect.enabled = this.pressed;
         });
         this.itemScope.connect(this, 'clicked', (_self: DockItem, button: number) => this.onClicked(button));
+        this.itemScope.connect(this, 'notify::mapped', () => {
+            if (!this.mapped && (this.bouncing || this.bounceTransitionRunning()))
+                this.resetBounce();
+        });
         this.itemScope.connect(this, 'destroy', () => this.onDestroy());
 
         // Subclasses call reloadIcon() at the end of their constructor, once
@@ -221,10 +225,18 @@ export class DockItem extends St.Button {
     }
 
     // ----- bounce ------------------------------------------------------
+    //
+    // Invariant: `bouncing` is true only while a translation transition is
+    // running on iconBin. Clutter creates no transition for an unmapped
+    // actor (the dock hides while a window is fullscreen), so ease() then
+    // calls onStopped synchronously. A bounce loop that recursed on that
+    // ran until the stack overflowed and left the icon stuck half an icon
+    // up. So: no bouncing while unmapped, a synchronous stop ends the
+    // bounce, unmapping cancels it, and the watchdog repairs violations.
 
     /** macOS-style bounce. `until` keeps bouncing while it returns true. */
     bounce(times: number, until: (() => boolean) | null = null): void {
-        if (!this.ctx.animationsEnabled || this.ctx.safeMode)
+        if (!this.ctx.animationsEnabled || this.ctx.safeMode || !this.mapped)
             return;
         this.bouncesLeft = Math.max(this.bouncesLeft, times);
         if (until)
@@ -238,26 +250,57 @@ export class DockItem extends St.Button {
         this.bounceUntil = null;
     }
 
-    private bounceOnce(): void {
+    /** Stop now and put the icon back at rest. */
+    private resetBounce(): void {
+        this.stopBounce();
+        this.bouncing = false;
+        quietly(() => {
+            this.iconBin.remove_transition('translation-x');
+            this.iconBin.remove_transition('translation-y');
+            this.iconBin.set_translation(0, 0, 0);
+        });
+    }
+
+    private bounceTransitionRunning(): boolean {
+        return !!(this.iconBin.get_transition('translation-x') ?? this.iconBin.get_transition('translation-y'));
+    }
+
+    /**
+     * Watchdog check: returns false (after repairing) when the icon was
+     * left off its rest position or `bouncing` has no transition behind it.
+     */
+    checkBounce(): boolean {
         if (this.itemScope.destroyed)
+            return true;
+        const displaced = this.iconBin.translation_x !== 0 || this.iconBin.translation_y !== 0;
+        const running = this.bounceTransitionRunning();
+        if (this.bouncing ? running : !displaced)
+            return true;
+        this.resetBounce();
+        return false;
+    }
+
+    private bounceOnce(): void {
+        if (this.itemScope.destroyed || !this.mapped) {
+            this.resetBounce();
             return;
+        }
         const [vx, vy] = inwardVector(this.ctx);
         const height = this.ctx.iconSize * 0.5;
         this.bouncing = true;
-        const done = () => {
-            this.bouncing = false;
-            quietly(() => this.iconBin.set_translation(0, 0, 0));
-        };
+        let upStarted = false;
         ease(this.iconBin, {
             translation_x: vx * height,
             translation_y: vy * height,
             duration: 200,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onStopped: guard('bounce up', (finished: boolean) => {
-                if (!finished || this.itemScope.destroyed) {
-                    done();
+                // Stopped before ease() returned: no transition was created.
+                if (!upStarted || !finished || this.itemScope.destroyed) {
+                    this.resetBounce();
                     return;
                 }
+                let downStarted = false;
                 ease(this.iconBin, {
                     translation_x: 0,
                     translation_y: 0,
@@ -266,16 +309,16 @@ export class DockItem extends St.Button {
                     onStopped: guard('bounce down', (finishedDown: boolean) => {
                         this.bouncesLeft = Math.max(0, this.bouncesLeft - 1);
                         const more = this.bouncesLeft > 0 || (this.bounceUntil?.() ?? false);
-                        if (finishedDown && more && !this.itemScope.destroyed) {
+                        if (downStarted && finishedDown && more && !this.itemScope.destroyed)
                             this.bounceOnce();
-                        } else {
-                            this.bounceUntil = null;
-                            done();
-                        }
+                        else
+                            this.resetBounce();
                     }),
                 });
+                downStarted = true;
             }),
         });
+        upStarted = true;
     }
 
     // ----- indicator ---------------------------------------------------
@@ -464,11 +507,14 @@ export class AppItem extends MenuItemBase {
         const state = event ? event.get_state() : 0;
         const ctrl = (state & Clutter.ModifierType.CONTROL_MASK) !== 0;
         const windows = this.windows();
+        const here = workspaceWindowCounts(this.app);
         const decision = decideClick({
             button,
             ctrl,
             running: this.running,
             windowCount: windows.length,
+            workspaceWindows: here.windows,
+            workspaceMinimized: here.minimized,
             appFocused: focusedApp() === this.app,
             canOpenNewWindow: this.app.can_open_new_window(),
             action: this.ctx.config['click-action'] as ClickAction,
@@ -489,11 +535,14 @@ export class AppItem extends MenuItemBase {
         case 'minimize':
             minimizeApp(this.app);
             break;
+        case 'restore':
+            restoreApp(this.app);
+            break;
         case 'cycle':
             cycleWindows(this.app, 1);
             break;
         default:
-            activateApp(this.app, this.ctx.config['isolate-workspaces']);
+            activateApp(this.app);
         }
     }
 

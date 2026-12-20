@@ -8,7 +8,7 @@ import Shell from 'gi://Shell';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import {nextIndex} from '../lib/policy.ts';
+import {nextIndex, windowsToShow} from '../lib/policy.ts';
 
 export function activeWorkspace(): Meta.Workspace {
     return global.workspace_manager.get_active_workspace();
@@ -50,17 +50,48 @@ export function leaveOverview(): void {
         Main.overview.hide();
 }
 
-export function activateApp(app: Shell.App, onlyActiveWorkspace: boolean): void {
-    if (onlyActiveWorkspace) {
-        const windows = appWindows(app, true);
-        if (windows.length > 0) {
-            Main.activateWindow(windows[0], now());
-            leaveOverview();
-            return;
-        }
+/** Raise `windows` in order and focus the last one. */
+function showWindows(windows: readonly Meta.Window[]): void {
+    const last = windows[windows.length - 1];
+    for (const win of windows) {
+        if (win === last)
+            break;
+        if (win.minimized)
+            win.unminimize();
+        win.raise();
     }
-    app.activate();
+    if (last)
+        Main.activateWindow(last, now());
+}
+
+/**
+ * Bring the app forward: every visible window of it on the active workspace
+ * comes to the front, the most recent one focused. Without a window here,
+ * the shell activates its most recent window wherever that is.
+ */
+export function activateApp(app: Shell.App): void {
+    const here = appWindows(app, true);
+    if (here.length > 0)
+        showWindows(windowsToShow(here, false));
+    else
+        app.activate();
     leaveOverview();
+}
+
+/** Un-minimize every window of the app on the active workspace (undoes minimizeApp). */
+export function restoreApp(app: Shell.App): void {
+    const here = appWindows(app, true);
+    if (here.length > 0)
+        showWindows(windowsToShow(here, true));
+    else
+        app.activate();
+    leaveOverview();
+}
+
+/** Windows of the app on the active workspace, and how many are minimized. */
+export function workspaceWindowCounts(app: Shell.App): {windows: number; minimized: number} {
+    const here = appWindows(app, true);
+    return {windows: here.length, minimized: here.filter(w => w.minimized).length};
 }
 
 export function launchApp(app: Shell.App): void {
@@ -86,7 +117,7 @@ export function cycleWindows(app: Shell.App, direction: 1 | -1): void {
     const windows = appWindows(app, true)
         .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
     if (windows.length === 0) {
-        activateApp(app, false);
+        activateApp(app);
         return;
     }
     const focused = global.display.focus_window;

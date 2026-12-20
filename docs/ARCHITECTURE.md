@@ -87,6 +87,12 @@ diffs the entries with `planReconcile()`:
 - New items fade in by growing their *presence* from 0 to 1.
 - Removed items collapse in place, then are destroyed.
 - Kept items move smoothly.
+- Kept keys whose app object changed are rebuilt in place, without an
+  animation. GNOME can hand out a new `Shell.App` under an id it already
+  used, for example when a window changes WM_CLASS. An item bound to the
+  old object shows a dead app: no running dot, a fallback icon, clicks
+  that do nothing. `planReconcile()` compares the objects behind each key
+  by identity and lists them in `replace`.
 
 ## Visibility (`visibility.ts`, `lib/policy.ts`)
 
@@ -105,7 +111,7 @@ should be visible:
 
 | Action | Result |
 | --- | --- |
-| Left click | `decideClick()`: launch, activate, minimize or cycle windows, depending on state and `click-action` |
+| Left click | `decideClick()`: launch, activate, restore, minimize or cycle windows, depending on state and `click-action` |
 | Middle click or Ctrl+click | New window |
 | Right click or long press on an app | App menu (`AppMenu`): the shell's own menu with windows, actions, pin and unpin |
 | Right click on the Applications button | Show Applications and Dock Settings… |
@@ -113,6 +119,11 @@ should be visible:
 | Scroll | Cycles the app's windows, throttled to one step per 250 ms |
 | Drag an app | Reorders favourites, or pins a running app. Dropping it far from the dock unpins it |
 | Drop an app from the app grid | Pins it at the drop position |
+
+A click on an app whose windows on the active workspace are all minimized
+restores every one of them (`restore`), whatever the `click-action`. A
+normal activation raises every visible window of the app on the active
+workspace and focuses the most recent one.
 
 ## Overview integration (`overviewDash.ts`)
 

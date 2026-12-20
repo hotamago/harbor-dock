@@ -52,14 +52,25 @@ The watchdog runs every 10 s and checks:
 - **Blank icons.** If an item's `St.Icon` has no texture for more than
   3 s, the icon is recreated. This repairs the "dock lost all its icons"
   failure in place.
-- **Model drift.** If the items no longer match `AppModel.build()`, it
-  reconciles.
+- **Model drift.** If the items no longer match `AppModel.build()`, in
+  order or in the app objects they are bound to, it reconciles.
 - **Detached root.** If the root actor is no longer on stage, it requests a
   rebuild.
 - **Monitor geometry.** If the monitor geometry changed without a
   `monitors-changed` signal, it requests a rebuild.
 - **Stuck animation.** If the frame timeline still runs after everything
   has settled, it is stopped, so an idle dock costs no frames.
+- **Stuck bounce.** `checkBounce()` resets an item whose icon is off its
+  rest position, or which is marked as bouncing with no transition behind
+  it. The icon returns to rest.
+
+Bounce invariant: an item bounces only while it is mapped and a
+translation transition is running. Clutter creates no transition for an
+unmapped actor, so `ease()` calls `onStopped` synchronously. A bounce loop
+that recursed on that ran until the stack overflowed and left the icon
+raised half an icon high. The item refuses to bounce while unmapped, a
+synchronous stop ends the bounce, unmapping cancels it, and the watchdog
+repairs violations.
 
 Icons are also reloaded on `icon-theme-changed`, on
 `gl-video-memory-purged` (GPU reset, common after suspend on Intel and

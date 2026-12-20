@@ -515,14 +515,46 @@ export class Dock implements DockContext, VisibilityHost {
         }
     }
 
+    /** What each slot or entry is bound to, for identity checks (apps only). */
+    private static slotIdentity(slots: readonly SlotActor[]): Map<string, unknown> {
+        return new Map(slots.filter(s => s instanceof AppItem).map(s => [s.itemKey, (s as AppItem).app]));
+    }
+
+    private static entryIdentity(entries: readonly Entry[]): Map<string, unknown> {
+        return new Map(entries.filter(e => e.kind === 'app').map(e => [e.key, e.app]));
+    }
+
     private reconcile(prebuilt?: Entry[]): void {
         attempt('reconcile', () => {
             const entries = prebuilt ?? this.model.build();
             const live = this.slots.filter(s => !s.leaving);
-            const plan = planReconcile(live.map(s => s.itemKey), entries.map(e => e.key));
+            const plan = planReconcile(live.map(s => s.itemKey), entries.map(e => e.key), {
+                current: Dock.slotIdentity(live),
+                next: Dock.entryIdentity(entries),
+            });
             const byKey = new Map(live.map(s => [s.itemKey, s]));
             const entryByKey = new Map(entries.map(e => [e.key, e]));
             const animate = this.built && this.animationsEnabled;
+
+            // Same key, new Shell.App: rebuild the item in place, without an
+            // animation. The old item would show a stopped app: no running
+            // dot, a fallback icon and clicks that do nothing.
+            for (const key of plan.replace) {
+                const old = byKey.get(key);
+                const entry = entryByKey.get(key);
+                if (!old || !entry || key === this.dragKey)
+                    continue;
+                const fresh = this.createSlot(entry);
+                fresh.presence = old.presence;
+                fresh.presenceTarget = old.presenceTarget;
+                this.addSlotActor(fresh);
+                this.slots[this.slots.indexOf(old)] = fresh;
+                byKey.set(key, fresh);
+                if (this.tooltip.visibleFor === old)
+                    this.tooltip.hide();
+                old.destroy();
+                log.debug(`rebuilt ${key}: its app object changed`);
+            }
 
             for (const key of plan.remove) {
                 const slot = byKey.get(key);
@@ -1051,11 +1083,24 @@ export class Dock implements DockContext, VisibilityHost {
         if (repaired > 0)
             log.warn(`watchdog: reloaded ${repaired} blank icon(s)`);
 
-        const expected = this.model.build().map(e => e.key).join('|');
-        const actual = this.slots.filter(s => !s.leaving).map(s => s.itemKey).join('|');
-        if (expected !== actual) {
+        let bounces = 0;
+        for (const slot of this.slots) {
+            if (isDockItem(slot) && !slot.checkBounce())
+                bounces++;
+        }
+        if (bounces > 0)
+            log.warn(`watchdog: reset ${bounces} stuck bounce(s)`);
+
+        const entries = this.model.build();
+        const live = this.slots.filter(s => !s.leaving);
+        const plan = planReconcile(live.map(s => s.itemKey), entries.map(e => e.key), {
+            current: Dock.slotIdentity(live),
+            next: Dock.entryIdentity(entries),
+        });
+        const inOrder = plan.order.join('|') === live.map(s => s.itemKey).join('|');
+        if (!inOrder || plan.replace.length > 0) {
             log.warn('watchdog: dock items out of sync with the model, reconciling');
-            this.reconcile();
+            this.reconcile(entries);
         }
         if (this.timeline?.is_playing() && this.isSettled())
             this.timeline.stop();

@@ -159,6 +159,16 @@ docs/               architecture, development, fault tolerance, settings, roadma
 - **Virtual input in tests:** `notify_button()` takes Clutter button numbers
   (1 = primary, 3 = secondary), not evdev codes.
 - **`Meta.Window.maximize()` takes no arguments** on GNOME 50.
+- **Clutter creates no implicit transition for an unmapped actor.** `ease()`
+  then calls `onStopped(true)` synchronously. Never loop an animation on
+  `onStopped` without checking that a transition was really created. The
+  bounce loop once recursed until the stack overflowed and left the icon
+  stuck half an icon high.
+- **GNOME can hand out a new `Shell.App` under an id it already used.**
+  For example, a window-backed app is recreated when its window changes
+  WM_CLASS. Compare app objects, not only ids. An item bound to the old
+  object shows a dead app: no running dot, a fallback icon, clicks that
+  do nothing.
 
 ## Adding a setting
 
