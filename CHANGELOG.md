@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - "Dock Settings…" in the right-click menu of the Applications button and
   of the empty dock plate.
 - While dragging, drops a little beside or above the plate also count.
+- Minimize animations, and effects such as Magic Lamp, fly into the app's
+  dock icon.
 
 ### Fixed
 

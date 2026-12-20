@@ -304,8 +304,8 @@ function bounceState(key) {
 
 /**
  * Two windows of one app: the click that minimized both is undone for both
- * by the next click. Also: a bounce cut short by a fullscreen window leaves
- * no raised icon.
+ * by the next click. Also: the windows' icon geometry points at the dock
+ * icon, and a bounce cut short by a fullscreen window leaves no raised icon.
  */
 function checkTwoWindowApp() {
     if (!shellEval(`!!${TEST_APP_EXPR}`)) {
@@ -330,6 +330,24 @@ function checkTwoWindowApp() {
     check('restored app has focus',
         shellEval(`Shell.WindowTracker.get_default().focus_app === ${TEST_APP_EXPR}`) === true);
     screenshot('09a-two-windows-restored');
+
+    restPointer();
+    sleep(300);
+    const geo = shellEval(`(() => {
+        const item = ${slotExpr(TEST_APP)};
+        const [x, y] = item.get_transformed_position();
+        const [w, h] = item.get_transformed_size();
+        return {
+            item: [x, y, w, h].map(Math.round),
+            windows: ${TEST_APP_EXPR}.get_windows().map(win => {
+                const [ok, r] = win.get_icon_geometry();
+                return ok ? [r.x, r.y, r.width, r.height] : null;
+            }),
+        };
+    })()`);
+    check('windows aim their minimize animation at the dock icon',
+        geo.windows.length === 2 && geo.windows.every(r => r && r.every((v, i) => Math.abs(v - geo.item[i]) <= 2)),
+        JSON.stringify(geo));
 
     // A launch bounce while a window goes fullscreen: the shell hides the
     // dock (trackFullscreen) mid-bounce.
@@ -641,7 +659,7 @@ function main() {
         print('skip launch test: no stopped pinned app');
     }
 
-    // 7d'. Two windows of one app; bounce vs fullscreen.
+    // 7d'. Two windows of one app; bounce vs fullscreen; icon geometry.
     checkTwoWindowApp();
     // 7d''. Window-backed app whose window changes WM_CLASS.
     checkWindowBackedApp();

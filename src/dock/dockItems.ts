@@ -16,6 +16,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Graphene from 'gi://Graphene';
+import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -27,6 +28,7 @@ import {AppMenu} from 'resource:///org/gnome/shell/ui/appMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {decideClick, type ClickAction} from '../lib/policy.ts';
+import type {Rect} from '../lib/layout.ts';
 import {attempt, guard, quietly} from '../core/guard.ts';
 import {ease} from '../core/ease.ts';
 import {log, nowMs} from '../core/log.ts';
@@ -421,6 +423,7 @@ export class AppItem extends MenuItemBase {
     private lastScroll = 0;
     private scrollAccumulator = 0;
     private launchStarted = 0;
+    private iconRect: Rect | null = null;
 
     constructor(ctx: DockContext, app: Shell.App, pinned: boolean) {
         super(ctx, app.get_id(), 'app');
@@ -430,7 +433,17 @@ export class AppItem extends MenuItemBase {
         this.reloadIcon();
 
         this.itemScope.connect(app, 'notify::state', () => this.onStateChanged());
-        this.itemScope.connect(app, 'windows-changed', () => this.syncIndicator());
+        this.itemScope.connect(app, 'windows-changed', () => {
+            this.syncIndicator();
+            this.applyIconRect();
+        });
+        this.itemScope.add(() => {
+            // Leave no window pointing at an icon that is gone.
+            if (this.iconRect) {
+                this.iconRect = null;
+                this.applyIconRect();
+            }
+        });
         this.itemScope.connect(app, 'notify::icon', () => this.reloadIcon());
         this.itemScope.connect(this, 'scroll-event', (_a: unknown, event: Clutter.Event) => this.onScroll(event),
             Clutter.EVENT_PROPAGATE);
@@ -452,6 +465,29 @@ export class AppItem extends MenuItemBase {
 
     setPinned(pinned: boolean): void {
         this.pinned = pinned;
+    }
+
+    /**
+     * Screen rectangle of the resting icon. Windows of the app get it as
+     * their icon geometry, which the shell's minimize animation (and
+     * effects such as Magic Lamp) fly towards.
+     */
+    setIconRect(rect: Rect | null): void {
+        const old = this.iconRect;
+        if (old && rect && old.x === rect.x && old.y === rect.y &&
+            old.width === rect.width && old.height === rect.height)
+            return;
+        if (!old && !rect)
+            return;
+        this.iconRect = rect;
+        this.applyIconRect();
+    }
+
+    private applyIconRect(): void {
+        const r = this.iconRect;
+        const rect = r ? new Mtk.Rectangle({x: r.x, y: r.y, width: r.width, height: r.height}) : null;
+        for (const win of this.app.get_windows())
+            quietly(() => win.set_icon_geometry(rect));
     }
 
     /** Called by DND to build the actor that follows the pointer. */

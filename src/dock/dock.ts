@@ -866,12 +866,41 @@ export class Dock implements DockContext, VisibilityHost {
         if (this.gapTarget === 0 && this.gapPresence === 0)
             this.gapIndex = -1;
         const dead = this.slots.filter(s => s.leaving && s.presence === 0);
-        if (dead.length === 0)
+        if (dead.length > 0) {
+            this.slots = this.slots.filter(s => !dead.includes(s));
+            for (const slot of dead)
+                slot.destroy();
+            this.visibility.recheck();
+            // The frame still lists the removed slots; recompute it so the
+            // icon rectangles below match the slots that remain.
+            this.applyFrame();
+        }
+        this.syncIconGeometry();
+    }
+
+    /**
+     * Tell each app's windows where its icon rests, in screen coordinates.
+     * Uses the rest layout (not the magnified one, and as if revealed), so
+     * the target does not move with the pointer or with intellihide. Items
+     * skip the update when their rectangle did not change.
+     */
+    private syncIconGeometry(): void {
+        const f = this.frame;
+        if (!f || f.rest.length !== this.slots.length)
             return;
-        this.slots = this.slots.filter(s => !dead.includes(s));
-        for (const slot of dead)
-            slot.destroy();
-        this.visibility.recheck();
+        const m = this.metrics;
+        this.slots.forEach((slot, i) => {
+            if (!(slot instanceof AppItem) || slot.leaving || slot.presence < 1)
+                return;
+            const r = f.rest[i];
+            const local = this.rootLocal(r.start, r.size, m.margin + m.padCross, m.iconSize);
+            slot.setIconRect({
+                x: Math.round(this.root.x + local.x),
+                y: Math.round(this.root.y + local.y),
+                width: Math.max(1, Math.round(local.width)),
+                height: Math.max(1, Math.round(local.height)),
+            });
+        });
     }
 
     private restOffset(length: number): number {

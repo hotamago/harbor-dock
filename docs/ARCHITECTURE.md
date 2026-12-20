@@ -125,6 +125,11 @@ restores every one of them (`restore`), whatever the `click-action`. A
 normal activation raises every visible window of the app on the active
 workspace and focuses the most recent one.
 
+Each app item gives its windows the screen rectangle of its resting icon
+(`setIconRect()`). The shell's minimize animation and effects such as
+Magic Lamp fly towards that rectangle. The dock updates it from the rest
+layout, so it does not move with the pointer or with intellihide.
+
 ## Overview integration (`overviewDash.ts`)
 
 GNOME's overview dash stays mapped but is scaled to 0. Its height is set to
